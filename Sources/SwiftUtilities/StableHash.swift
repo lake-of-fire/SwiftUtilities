@@ -73,7 +73,7 @@ public enum UTF8MarkupScanner {
         count len: Int,
         expected: StaticString
     ) -> Bool {
-        guard len == expected.utf8CodeUnitCount, start >= 0 else { return false }
+        guard len == expected.utf8CodeUnitCount, start >= 0, len <= Int.max &- start else { return false }
         return expected.withUTF8Buffer { exp in
             for i in 0..<len {
                 if lowerASCII(base[start &+ i]) != exp[i] { return false }
@@ -233,7 +233,7 @@ public enum UTF8MarkupScanner {
         stopOnLessThan: Bool = true,
         appendByte: (UInt8) -> Void
     ) -> Int? {
-        guard ampIndex >= 0, ampIndex <= count, 2 <= count &- ampIndex else { return nil }
+        guard ampIndex >= 0, ampIndex <= count, 2 <= count &- ampIndex, base[ampIndex] == 0x26 else { return nil }
         var semi = ampIndex &+ 1
         let isNumeric = base[semi] == 0x23 // '#'
         let maxSpan = isNumeric ? 36 : 12
