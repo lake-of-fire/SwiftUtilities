@@ -73,7 +73,7 @@ public enum UTF8MarkupScanner {
         count len: Int,
         expected: StaticString
     ) -> Bool {
-        guard len == expected.utf8CodeUnitCount else { return false }
+        guard len == expected.utf8CodeUnitCount, start >= 0 else { return false }
         return expected.withUTF8Buffer { exp in
             for i in 0..<len {
                 if lowerASCII(base[start &+ i]) != exp[i] { return false }
@@ -108,6 +108,7 @@ public enum UTF8MarkupScanner {
         from cursor: Int,
         failOnUnquotedLessThan: Bool = true
     ) -> Int? {
+        guard cursor >= 0, cursor <= count else { return nil }
         var p = cursor
         var quote: UInt8 = 0
         // 0 = before/in attr name, 1 = after '=' (before attr value), 2 = in unquoted attr value
@@ -149,7 +150,7 @@ public enum UTF8MarkupScanner {
         count: Int,
         from index: Int
     ) -> ConstructSkipResult {
-        guard index &+ 3 < count,
+        guard index >= 0, index <= count, 4 <= count &- index,
               base[index] == 0x3C, // '<'
               base[index &+ 1] == 0x21, // '!'
               base[index &+ 2] == 0x2D, // '-'
@@ -157,7 +158,7 @@ public enum UTF8MarkupScanner {
             return .notPresent
         }
         var end = index &+ 4
-        while end &+ 2 < count {
+        while 3 <= count &- end {
             if base[end] == 0x2D && base[end &+ 1] == 0x2D && base[end &+ 2] == 0x3E {
                 return .skipped(nextIndex: end &+ 3)
             }
@@ -173,7 +174,7 @@ public enum UTF8MarkupScanner {
         count: Int,
         from index: Int
     ) -> ConstructSkipResult {
-        guard index &+ 8 < count,
+        guard index >= 0, index <= count, 9 <= count &- index,
               base[index] == 0x3C, // '<'
               base[index &+ 1] == 0x21, // '!'
               base[index &+ 2] == 0x5B, // '['
@@ -186,7 +187,7 @@ public enum UTF8MarkupScanner {
             return .notPresent
         }
         var end = index &+ 9
-        while end &+ 2 < count {
+        while 3 <= count &- end {
             if base[end] == 0x5D && base[end &+ 1] == 0x5D && base[end &+ 2] == 0x3E {
                 return .skipped(nextIndex: end &+ 3)
             }
@@ -202,13 +203,13 @@ public enum UTF8MarkupScanner {
         count: Int,
         from index: Int
     ) -> ConstructSkipResult {
-        guard index &+ 1 < count,
+        guard index >= 0, index <= count, 2 <= count &- index,
               base[index] == 0x3C, // '<'
               base[index &+ 1] == 0x3F else { // '?'
             return .notPresent
         }
         var end = index &+ 2
-        while end &+ 1 < count {
+        while 2 <= count &- end {
             if base[end] == 0x3F && base[end &+ 1] == 0x3E {
                 return .skipped(nextIndex: end &+ 2)
             }
@@ -232,9 +233,11 @@ public enum UTF8MarkupScanner {
         stopOnLessThan: Bool = true,
         appendByte: (UInt8) -> Void
     ) -> Int? {
+        guard ampIndex >= 0, ampIndex <= count, 2 <= count &- ampIndex else { return nil }
         var semi = ampIndex &+ 1
-        let isNumeric = semi < count && base[semi] == 0x23 // '#'
-        let maxSemi = min(count, ampIndex &+ (isNumeric ? 36 : 12))
+        let isNumeric = base[semi] == 0x23 // '#'
+        let maxSpan = isNumeric ? 36 : 12
+        let maxSemi = ampIndex &+ min(count &- ampIndex, maxSpan)
         while semi < maxSemi && base[semi] != 0x3B && base[semi] != 0x26 && (!stopOnLessThan || base[semi] != 0x3C) {
             semi &+= 1
         }
