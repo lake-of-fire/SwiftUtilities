@@ -120,3 +120,117 @@ final class DebounceLeadingTrailingTests: XCTestCase {
                        "Should emit leading and conditional trailing per burst")
     }
 }
+
+final class UTF8MarkupScannerTests: XCTestCase {
+    func testBytesMatchLowercasedGuardsNegativeAndOverflowOffsets() {
+        let bytes = Array("DIV".utf8)
+        bytes.withUnsafeBufferPointer { buf in
+            let base = buf.baseAddress!
+            XCTAssertTrue(UTF8MarkupScanner.bytesMatchLowercased(base, at: 0, count: 3, expected: "div"))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchLowercased(base, at: 0, count: 2, expected: "div"))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchLowercased(base, at: -1, count: 3, expected: "div"))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchLowercased(base, at: Int.min, count: 3, expected: "div"))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchLowercased(base, at: Int.max, count: 3, expected: "div"))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchLowercased(base, at: Int.max - 2, count: 3, expected: "div"))
+            XCTAssertTrue(UTF8MarkupScanner.bytesMatchLowercased(base, at: Int.max, count: 0, expected: ""))
+        }
+    }
+
+    func testBytesMatchASCIICaseInsensitiveBoundsAndOverflow() {
+        let needle = Array("script".utf8)
+        let bytes = Array("<SCRIPT>".utf8)
+        bytes.withUnsafeBufferPointer { buf in
+            let base = buf.baseAddress!
+            XCTAssertTrue(UTF8MarkupScanner.bytesMatchASCIICaseInsensitive(needle, in: base, count: buf.count, at: 1))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchASCIICaseInsensitive(needle, in: base, count: buf.count, at: -1))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchASCIICaseInsensitive(needle, in: base, count: buf.count, at: buf.count))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchASCIICaseInsensitive(needle, in: base, count: buf.count, at: Int.max))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchASCIICaseInsensitive(needle, in: base, count: -1, at: 0))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchASCIICaseInsensitive(needle, in: base, count: 0, at: 0))
+            XCTAssertTrue(UTF8MarkupScanner.bytesMatchASCIICaseInsensitive([], in: base, count: 0, at: 0))
+            XCTAssertFalse(UTF8MarkupScanner.bytesMatchASCIICaseInsensitive([], in: base, count: -1, at: 0))
+        }
+    }
+
+    func testScanTagEndAndConstructSkippersHandleInvalidIndicesAndEmptyBuffers() {
+        var sentinel: UInt8 = 0x3C
+        withUnsafePointer(to: &sentinel) { emptyPtr in
+            XCTAssertNil(UTF8MarkupScanner.scanTagEnd(in: emptyPtr, count: 0, from: 0))
+            XCTAssertNil(UTF8MarkupScanner.scanTagEnd(in: emptyPtr, count: 0, from: -1))
+            XCTAssertNil(UTF8MarkupScanner.scanTagEnd(in: emptyPtr, count: -5, from: 0))
+            XCTAssertNil(UTF8MarkupScanner.scanTagEnd(in: emptyPtr, count: 0, from: Int.max))
+
+            XCTAssertEqual(UTF8MarkupScanner.skipXMLComment(in: emptyPtr, count: 0, from: 0), .notPresent)
+            XCTAssertEqual(UTF8MarkupScanner.skipXMLComment(in: emptyPtr, count: 0, from: -1), .notPresent)
+            XCTAssertEqual(UTF8MarkupScanner.skipXMLComment(in: emptyPtr, count: -1, from: 0), .notPresent)
+            XCTAssertEqual(UTF8MarkupScanner.skipXMLComment(in: emptyPtr, count: Int.max, from: Int.max), .notPresent)
+            XCTAssertEqual(UTF8MarkupScanner.skipXMLComment(in: emptyPtr, count: Int.max, from: Int.max - 3), .notPresent)
+
+            XCTAssertEqual(UTF8MarkupScanner.skipCDATA(in: emptyPtr, count: 0, from: 0), .notPresent)
+            XCTAssertEqual(UTF8MarkupScanner.skipCDATA(in: emptyPtr, count: 0, from: -1), .notPresent)
+            XCTAssertEqual(UTF8MarkupScanner.skipCDATA(in: emptyPtr, count: -1, from: 0), .notPresent)
+            XCTAssertEqual(UTF8MarkupScanner.skipCDATA(in: emptyPtr, count: Int.max, from: Int.max - 8), .notPresent)
+
+            XCTAssertEqual(UTF8MarkupScanner.skipProcessingInstruction(in: emptyPtr, count: 0, from: 0), .notPresent)
+            XCTAssertEqual(UTF8MarkupScanner.skipProcessingInstruction(in: emptyPtr, count: 0, from: -1), .notPresent)
+            XCTAssertEqual(UTF8MarkupScanner.skipProcessingInstruction(in: emptyPtr, count: -1, from: 0), .notPresent)
+            XCTAssertEqual(UTF8MarkupScanner.skipProcessingInstruction(in: emptyPtr, count: Int.max, from: Int.max - 1), .notPresent)
+        }
+
+        let comment = Array("<!--ok-->".utf8)
+        comment.withUnsafeBufferPointer { buf in
+            let base = buf.baseAddress!
+            XCTAssertEqual(UTF8MarkupScanner.skipXMLComment(in: base, count: buf.count, from: 0), .skipped(nextIndex: 9))
+            XCTAssertEqual(UTF8MarkupScanner.skipXMLComment(in: base, count: 6, from: 0), .unterminated)
+            XCTAssertEqual(UTF8MarkupScanner.skipXMLComment(in: base, count: buf.count, from: buf.count), .notPresent)
+        }
+
+        let cdata = Array("<![CDATA[x]]>".utf8)
+        cdata.withUnsafeBufferPointer { buf in
+            let base = buf.baseAddress!
+            XCTAssertEqual(UTF8MarkupScanner.skipCDATA(in: base, count: buf.count, from: 0), .skipped(nextIndex: 13))
+            XCTAssertEqual(UTF8MarkupScanner.skipCDATA(in: base, count: 11, from: 0), .unterminated)
+        }
+
+        let pi = Array("<?xml?>".utf8)
+        pi.withUnsafeBufferPointer { buf in
+            let base = buf.baseAddress!
+            XCTAssertEqual(UTF8MarkupScanner.skipProcessingInstruction(in: base, count: buf.count, from: 0), .skipped(nextIndex: 7))
+            XCTAssertEqual(UTF8MarkupScanner.skipProcessingInstruction(in: base, count: 5, from: 0), .unterminated)
+        }
+    }
+
+    func testDecodeEntityUTF8BoundsOverflowAndLeadingAmpersand() {
+        func decode(_ string: String, from index: Int = 0, countOverride: Int? = nil) -> (Int?, [UInt8]) {
+            let bytes = Array(string.utf8)
+            var out: [UInt8] = []
+            let next: Int? = bytes.withUnsafeBufferPointer { buf in
+                let count = countOverride ?? buf.count
+                if let base = buf.baseAddress {
+                    return UTF8MarkupScanner.decodeEntityUTF8(in: base, count: count, from: index) { out.append($0) }
+                }
+                var sentinel: UInt8 = 0
+                return withUnsafePointer(to: &sentinel) {
+                    UTF8MarkupScanner.decodeEntityUTF8(in: $0, count: count, from: index) { out.append($0) }
+                }
+            }
+            return (next, out)
+        }
+
+        let valid = decode("&lt;")
+        XCTAssertEqual(valid.0, 4)
+        XCTAssertEqual(valid.1, [0x3C])
+
+        let nonAmp = decode("xlt;")
+        XCTAssertNil(nonAmp.0)
+        XCTAssertTrue(nonAmp.1.isEmpty)
+
+        XCTAssertNil(decode("", from: 0).0)
+        XCTAssertNil(decode("&", from: 0).0)
+        XCTAssertNil(decode("&lt;", from: -1).0)
+        XCTAssertNil(decode("&lt;", from: 4).0)
+        XCTAssertNil(decode("&lt;", from: Int.max).0)
+        XCTAssertNil(decode("&lt;", from: 0, countOverride: -1).0)
+        XCTAssertNil(decode("&lt;", from: Int.max - 1, countOverride: Int.max).0)
+    }
+}
