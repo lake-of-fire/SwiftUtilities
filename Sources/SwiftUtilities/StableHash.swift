@@ -91,7 +91,7 @@ public enum UTF8MarkupScanner {
         at index: Int
     ) -> Bool {
         let needleCount = lowercasedNeedle.count
-        guard index >= 0, index &+ needleCount <= count else { return false }
+        guard index >= 0, index <= count, needleCount <= count &- index else { return false }
         for offset in 0..<needleCount {
             if lowerASCII(base[index &+ offset]) != lowercasedNeedle[offset] {
                 return false
