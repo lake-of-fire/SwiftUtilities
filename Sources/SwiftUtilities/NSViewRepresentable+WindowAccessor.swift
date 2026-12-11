@@ -29,19 +29,27 @@ public struct WindowAccessor: NSViewRepresentable {
             self.binding = binding
         }
 
-        func report(_ window: NSWindow?) {
+        @discardableResult
+        func report(_ window: NSWindow?) -> Task<Void, Never> {
             reportGeneration &+= 1
             let expectedBindingGeneration = bindingGeneration
             let expectedReportGeneration = reportGeneration
 
-            Task { @MainActor [weak self] in
+            return Task { @MainActor [weak self] in
                 guard let self,
                       bindingGeneration == expectedBindingGeneration,
-                      reportGeneration == expectedReportGeneration,
-                      binding.wrappedValue !== window else {
+                      reportGeneration == expectedReportGeneration else {
                     return
                 }
-                binding.wrappedValue = window
+
+                let currentBinding = binding
+                // A custom binding getter can replace the binding or enqueue another report.
+                guard currentBinding.wrappedValue !== window,
+                      bindingGeneration == expectedBindingGeneration,
+                      reportGeneration == expectedReportGeneration else {
+                    return
+                }
+                currentBinding.wrappedValue = window
             }
         }
     }
