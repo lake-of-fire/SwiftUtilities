@@ -233,4 +233,37 @@ final class UTF8MarkupScannerTests: XCTestCase {
         XCTAssertNil(decode("&lt;", from: 0, countOverride: -1).0)
         XCTAssertNil(decode("&lt;", from: Int.max - 1, countOverride: Int.max).0)
     }
+
+    func testChunksOfCountAndUniquedOn() {
+        XCTAssertEqual([1, 2, 3, 4, 5].chunks(ofCount: 2).map(Array.init), [[1, 2], [3, 4], [5]])
+        XCTAssertEqual(([] as [Int]).chunks(ofCount: 3).map(Array.init), [])
+
+        let slice = [10, 20, 30, 40, 50][1..<5]
+        XCTAssertEqual(slice.chunks(ofCount: 2).map(Array.init), [[20, 30], [40, 50]])
+
+        let pairs = [(1, "a"), (2, "b"), (1, "c"), (3, "d"), (2, "e")]
+        let uniqued = pairs.uniqued(on: \.0)
+        XCTAssertEqual(uniqued.map(\.0), [1, 2, 3])
+        XCTAssertEqual(uniqued.map(\.1), ["a", "b", "d"])
+    }
+
+    func testAsyncSyncSequenceAndArrayCollection() async throws {
+        let mapped = await Array([1, 2, 3, 4].async.map { $0 * 10 }.compactMap { $0 >= 20 ? $0 : nil })
+        XCTAssertEqual(mapped, [20, 30, 40])
+
+        let filtered = await Array([1, 2, 3, 4].async.filter { $0.isMultiple(of: 2) })
+        XCTAssertEqual(filtered, [2, 4])
+
+        enum SampleError: Error { case boom }
+        let throwingStream = AsyncThrowingStream<Int, Error> { continuation in
+            continuation.yield(1)
+            continuation.finish(throwing: SampleError.boom)
+        }
+        do {
+            _ = try await Array(throwingStream.map { $0 * 2 })
+            XCTFail("Expected throwing AsyncMapSequence to propagate error")
+        } catch is SampleError {
+            // Expected
+        }
+    }
 }
