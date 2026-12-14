@@ -60,8 +60,11 @@ extension Color: RawRepresentable {
         }
         
         do {
-            let color = try NSKeyedUnarchiver.unarchivedObject(ofClass: AppKitOrUIKitColor.self, from: data)
-            let swiftUIColor = Color(color ?? AppKitOrUIKitColor.black)
+            guard let color = try NSKeyedUnarchiver.unarchivedObject(ofClass: AppKitOrUIKitColor.self, from: data) else {
+                self = .black
+                return
+            }
+            let swiftUIColor = Color(color)
             ColorCache.shared.setColor(swiftUIColor, forKey: rawValue)
             self = swiftUIColor
         } catch {

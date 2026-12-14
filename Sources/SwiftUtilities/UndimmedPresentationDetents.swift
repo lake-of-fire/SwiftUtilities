@@ -52,12 +52,6 @@ enum UndimmedSheetPresentation {
             update(largestUndimmedDetent: largestUndimmedDetent)
         }
         
-        override func willMove(toParent parent: UIViewController?) {
-            super.willMove(toParent: parent)
-            guard parent != nil else { return }
-            update(largestUndimmedDetent: largestUndimmedDetent)
-        }
-        
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
             guard parent != nil else { return }
@@ -89,13 +83,15 @@ enum UndimmedSheetPresentation {
             var seen = Set<ObjectIdentifier>()
             var current = viewController
             while let vc = current {
-                if let controller = vc.sheetPresentationController,
-                   seen.insert(ObjectIdentifier(controller)).inserted {
-                    controllers.append(controller)
-                }
-                if let controller = vc.popoverPresentationController?.adaptiveSheetPresentationController,
-                   seen.insert(ObjectIdentifier(controller)).inserted {
-                    controllers.append(controller)
+                if vc.presentingViewController != nil {
+                    if let controller = vc.sheetPresentationController,
+                       seen.insert(ObjectIdentifier(controller)).inserted {
+                        controllers.append(controller)
+                    }
+                    if let controller = vc.popoverPresentationController?.adaptiveSheetPresentationController,
+                       seen.insert(ObjectIdentifier(controller)).inserted {
+                        controllers.append(controller)
+                    }
                 }
                 current = vc.parent
             }
@@ -137,7 +133,7 @@ enum UndimmedSheetPresentation {
                 }
                 presented = viewControllerCandidate.presentedViewController
             }
-            return controllers
+            return controllers.last.map { [$0] } ?? []
         }
 
         func update(largestUndimmedDetent: UISheetPresentationController.Detent.Identifier) {
