@@ -4,7 +4,7 @@ import SwiftUI
 /// inline parsing and a small block parser for headings, lists, blockquotes,
 /// horizontal rules, and paragraphs.
 public struct NativeMarkdownTextView: View {
-    private enum Block: Identifiable {
+    internal enum Block: Identifiable, Equatable {
         case heading(id: Int, level: Int, text: String)
         case bullet(id: Int, prefix: String, text: String)
         case blockquote(id: Int, text: String)
@@ -42,6 +42,7 @@ public struct NativeMarkdownTextView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(prefix)
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(prefix == "•")
                         inlineText(text)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -125,7 +126,7 @@ public struct NativeMarkdownTextView: View {
         return stripped.allSatisfy { $0 == first }
     }
 
-    private static func parseBlocks(_ markdown: String) -> [Block] {
+    internal static func parseBlocks(_ markdown: String) -> [Block] {
         var result: [Block] = []
         var paragraphLines: [String] = []
         var quoteLines: [String] = []
