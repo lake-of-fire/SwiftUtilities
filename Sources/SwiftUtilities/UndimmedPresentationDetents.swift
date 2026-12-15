@@ -48,16 +48,13 @@ enum UndimmedSheetPresentation {
 
         override func viewDidLoad() {
             super.viewDidLoad()
-            update(largestUndimmedDetent: largestUndimmedDetent)
-        }
-        
-        override func willMove(toParent parent: UIViewController?) {
-            super.willMove(toParent: parent)
+            guard parent != nil || viewIfLoaded?.window != nil else { return }
             update(largestUndimmedDetent: largestUndimmedDetent)
         }
         
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
+            guard parent != nil else { return }
             update(largestUndimmedDetent: largestUndimmedDetent)
         }
         
@@ -81,26 +78,81 @@ enum UndimmedSheetPresentation {
             update(largestUndimmedDetent: largestUndimmedDetent)
         }
         
+        static func sheetPresentationControllers(startingAt viewController: UIViewController?) -> [UISheetPresentationController] {
+            var controllers: [UISheetPresentationController] = []
+            var seen = Set<ObjectIdentifier>()
+            var current = viewController
+            while let vc = current {
+                if vc.presentingViewController != nil {
+                    if let controller = vc.sheetPresentationController,
+                       seen.insert(ObjectIdentifier(controller)).inserted {
+                        controllers.append(controller)
+                    }
+                    if let controller = vc.popoverPresentationController?.adaptiveSheetPresentationController,
+                       seen.insert(ObjectIdentifier(controller)).inserted {
+                        controllers.append(controller)
+                    }
+                }
+                current = vc.parent
+            }
+            return controllers
+        }
+
+        static func contains(_ viewController: UIViewController, in ancestor: UIViewController) -> Bool {
+            var current: UIViewController? = viewController
+            while let vc = current {
+                if vc === ancestor {
+                    return true
+                }
+                current = vc.parent
+            }
+            if let view = viewController.viewIfLoaded,
+               let ancestorView = ancestor.viewIfLoaded,
+               view.isDescendant(of: ancestorView) {
+                return true
+            }
+            return false
+        }
+
+        static func fallbackSheetPresentationControllers(for viewController: UIViewController) -> [UISheetPresentationController] {
+            guard let window = viewController.viewIfLoaded?.window else { return [] }
+            var controllers: [UISheetPresentationController] = []
+            var seen = Set<ObjectIdentifier>()
+            var presented = window.rootViewController?.presentedViewController
+            while let viewControllerCandidate = presented {
+                let candidates: [UISheetPresentationController?] = [
+                    viewControllerCandidate.sheetPresentationController,
+                    viewControllerCandidate.popoverPresentationController?.adaptiveSheetPresentationController
+                ]
+                for case let controller? in candidates {
+                    guard contains(viewController, in: controller.presentedViewController),
+                          seen.insert(ObjectIdentifier(controller)).inserted else {
+                        continue
+                    }
+                    controllers.append(controller)
+                }
+                presented = viewControllerCandidate.presentedViewController
+            }
+            return controllers.last.map { [$0] } ?? []
+        }
+
         func update(largestUndimmedDetent: UISheetPresentationController.Detent.Identifier) {
             self.largestUndimmedDetent = largestUndimmedDetent
+            guard parent != nil || viewIfLoaded?.window != nil else { return }
             
-            Task { @MainActor in
-                if let controller = parent?.sheetPresentationController {
-                    apply(largestUndimmedDetent: largestUndimmedDetent, to: controller)
-                }
-                if let controller = parent?.popoverPresentationController?.adaptiveSheetPresentationController {
-                    apply(largestUndimmedDetent: largestUndimmedDetent, to: controller)
-                }
-                // From: https://github.com/igashev/teslawesome-ios/blob/d692fd90f35033453c300740b6afa9d1664c50a1/Teslawesome/Extensions/ViewExtensions.swift#L8
-//                if let controller = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first?.rootViewController?.presentedViewController?.presentationController as? UISheetPresentationController {
-//                    apply(largestUndimmedDetent: largestUndimmedDetent, to: controller)
-//                }
-                for scene in (UIApplication.shared.connectedScenes as? [UIWindowScene]) ?? [] {
-                    for window in scene.windows {
-                        if let controller = window.rootViewController?.presentedViewController as? UISheetPresentationController {
-                            apply(largestUndimmedDetent: largestUndimmedDetent, to: controller)
-                        }
+            Task { @MainActor [weak self] in
+                guard let self, self.parent != nil || self.viewIfLoaded?.window != nil else { return }
+                let targetDetent = self.largestUndimmedDetent
+                let ancestorSheets = Self.sheetPresentationControllers(startingAt: self)
+                if !ancestorSheets.isEmpty {
+                    for controller in ancestorSheets {
+                        apply(largestUndimmedDetent: targetDetent, to: controller)
                     }
+                    return
+                }
+
+                for controller in Self.fallbackSheetPresentationControllers(for: self) {
+                    apply(largestUndimmedDetent: targetDetent, to: controller)
                 }
             }
         }

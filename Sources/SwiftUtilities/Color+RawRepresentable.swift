@@ -12,13 +12,44 @@ import AppKit
 typealias AppKitOrUIKitColor = NSColor
 #endif
 
-private struct ColorCache {
-    static var cache: [String: Color] = [:]
+final class ColorCache: @unchecked Sendable {
+    static let shared = ColorCache()
+    static let maxEntries = 256
+
+    private let lock = NSLock()
+    private var cache: [String: Color] = [:]
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return cache.count
+    }
+
+    func color(forKey key: String) -> Color? {
+        lock.lock()
+        defer { lock.unlock() }
+        return cache[key]
+    }
+
+    func setColor(_ color: Color, forKey key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if cache.count >= Self.maxEntries, cache[key] == nil {
+            cache.removeAll(keepingCapacity: true)
+        }
+        cache[key] = color
+    }
+
+    func removeAll() {
+        lock.lock()
+        defer { lock.unlock() }
+        cache.removeAll()
+    }
 }
 
 extension Color: RawRepresentable {
     public init?(rawValue: String) {
-        if let cachedColor = ColorCache.cache[rawValue] {
+        if let cachedColor = ColorCache.shared.color(forKey: rawValue) {
             self = cachedColor
             return
         }
@@ -29,9 +60,12 @@ extension Color: RawRepresentable {
         }
         
         do {
-            let color = try NSKeyedUnarchiver.unarchivedObject(ofClass: AppKitOrUIKitColor.self, from: data)
-            let swiftUIColor = Color(color ?? AppKitOrUIKitColor.black)
-            ColorCache.cache[rawValue] = swiftUIColor // Store in cache
+            guard let color = try NSKeyedUnarchiver.unarchivedObject(ofClass: AppKitOrUIKitColor.self, from: data) else {
+                self = .black
+                return
+            }
+            let swiftUIColor = Color(color)
+            ColorCache.shared.setColor(swiftUIColor, forKey: rawValue)
             self = swiftUIColor
         } catch {
             self = .black

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import Combine
 @testable import SwiftUtilities
@@ -232,5 +233,45 @@ final class UTF8MarkupScannerTests: XCTestCase {
         XCTAssertNil(decode("&lt;", from: Int.max).0)
         XCTAssertNil(decode("&lt;", from: 0, countOverride: -1).0)
         XCTAssertNil(decode("&lt;", from: Int.max - 1, countOverride: Int.max).0)
+    }
+}
+
+final class ColorRawRepresentableCacheTests: XCTestCase {
+    override func tearDown() {
+        ColorCache.shared.removeAll()
+        super.tearDown()
+    }
+
+    func testConcurrentRawValueDecodingIsThreadSafeAndBounded() {
+        ColorCache.shared.removeAll()
+        let rawValues = (0..<300).map { index in
+            Color(
+                red: Double(index % 100) / 100.0,
+                green: Double((index / 100) % 10) / 10.0,
+                blue: Double(index) / 300.0
+            ).rawValue
+        }
+
+        let lock = NSLock()
+        var decodedCount = 0
+        DispatchQueue.concurrentPerform(iterations: rawValues.count * 2) { iteration in
+            let rawValue = rawValues[iteration % rawValues.count]
+            if Color(rawValue: rawValue) != nil {
+                lock.lock()
+                decodedCount += 1
+                lock.unlock()
+            }
+        }
+
+        XCTAssertEqual(decodedCount, rawValues.count * 2)
+        XCTAssertGreaterThan(ColorCache.shared.count, 0)
+        XCTAssertLessThanOrEqual(ColorCache.shared.count, ColorCache.maxEntries)
+    }
+
+    func testInvalidBase64FallsBackToBlackWithoutCachingFailure() {
+        ColorCache.shared.removeAll()
+        let color = Color(rawValue: "!!!not-valid-base64!!!")
+        XCTAssertEqual(color, .black)
+        XCTAssertEqual(ColorCache.shared.count, 0)
     }
 }
