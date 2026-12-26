@@ -269,6 +269,59 @@ final class UTF8MarkupScannerTests: XCTestCase {
     }
 }
 
+final class Wave3BSwiftUtilitiesTests: XCTestCase {
+    private var cancellables: Set<AnyCancellable> = []
+
+    override func tearDown() {
+        cancellables.removeAll()
+        super.tearDown()
+    }
+
+    func testUnescapeHTMLDecodesAmpersandLastAndRoundTrips() {
+        XCTAssertEqual("&amp;quot;".unescapeHTML(), "&quot;")
+        XCTAssertEqual("&amp;lt;tag&amp;gt;".unescapeHTML(), "&lt;tag&gt;")
+        let raw = "<b>\"a\" & 'b' &amp;quot;</b>"
+        XCTAssertEqual(raw.escapeHtml().unescapeHTML(), raw)
+    }
+
+    func testDebounceLeadingTrailingHandlesSynchronousPrefixBurst() {
+        let queue = DispatchQueue(label: "debounceLeadingTrailing.tests.sync")
+        let keepAlive = PassthroughSubject<Int, Never>()
+        var outputs: [Int] = []
+        let exp = expectation(description: "sync prefix trailing")
+
+        [1, 2, 3].publisher
+            .append(keepAlive)
+            .debounceLeadingTrailing(for: .milliseconds(100), scheduler: queue)
+            .sink { value in
+                outputs.append(value)
+                if outputs.count == 2 {
+                    exp.fulfill()
+                }
+            }
+            .store(in: &cancellables)
+
+        wait(for: [exp], timeout: 1.0)
+        XCTAssertEqual(outputs, [1, 3])
+        keepAlive.send(completion: .finished)
+    }
+
+    func testDebounceLeadingTrailingSingleElementEmitsOnlyLeading() {
+        let queue = DispatchQueue(label: "debounceLeadingTrailing.tests.singleSync")
+        var outputs: [Int] = []
+        let exp = expectation(description: "single sync")
+
+        [42].publisher
+            .debounceLeadingTrailing(for: .milliseconds(80), scheduler: queue)
+            .sink { outputs.append($0) }
+            .store(in: &cancellables)
+
+        queue.asyncAfter(deadline: .now() + .milliseconds(250)) { exp.fulfill() }
+        wait(for: [exp], timeout: 1.0)
+        XCTAssertEqual(outputs, [42])
+    }
+}
+
 final class NativeMarkdownTextViewTests: XCTestCase {
     func testParseBlocksHeadingsListsLinksBlockquotesDividersAndParagraphs() {
         let markdown = """

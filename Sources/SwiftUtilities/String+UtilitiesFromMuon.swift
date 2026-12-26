@@ -72,7 +72,7 @@ public extension String {
         var result = replacingOccurrences(of: "&lt;", with: "<")
         result = result.replacingOccurrences(of: "&gt;", with: ">")
         result = result.replacingOccurrences(of: "&#39;", with: "'")
-        result = result.replacingOccurrences(of: "&amp;", with: "&")
-        return result.replacingOccurrences(of: "&quot;", with: "\"")
+        result = result.replacingOccurrences(of: "&quot;", with: "\"")
+        return result.replacingOccurrences(of: "&amp;", with: "&")
     }
 }
