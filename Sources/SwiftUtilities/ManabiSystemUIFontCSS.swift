@@ -50,7 +50,7 @@ public enum ManabiSystemUIFontCSS {
 
     public static func cssDeclarations(from sizeMap: [ManabiSystemUIFontVariable: CGFloat]) -> String {
         ManabiSystemUIFontVariable.allCases.map { variable in
-            "\(variable.rawValue): \(cssPointSizeString(sizeMap[variable] ?? Font.pointSize(for: variable.textStyle)))px;"
+            "\(variable.rawValue): \(cssPointSizeString(resolvedPointSize(for: variable, in: sizeMap)))px;"
         }.joined(separator: " ")
     }
 
@@ -58,15 +58,26 @@ public enum ManabiSystemUIFontCSS {
         Dictionary(uniqueKeysWithValues: ManabiSystemUIFontVariable.allCases.map { variable in
             (
                 variable.rawValue,
-                "\(cssPointSizeString(sizeMap[variable] ?? Font.pointSize(for: variable.textStyle)))px"
+                "\(cssPointSizeString(resolvedPointSize(for: variable, in: sizeMap)))px"
             )
         })
     }
 
+    private static func resolvedPointSize(
+        for variable: ManabiSystemUIFontVariable,
+        in sizeMap: [ManabiSystemUIFontVariable: CGFloat]
+    ) -> CGFloat {
+        if let value = sizeMap[variable], value.isFinite {
+            return value
+        }
+        return Font.pointSize(for: variable.textStyle)
+    }
+
     private static func cssPointSizeString(_ value: CGFloat) -> String {
+        guard value.isFinite else { return "0" }
         let rounded = value.rounded()
-        if abs(value - rounded) < 0.001 {
-            return String(Int(rounded))
+        if abs(value - rounded) < 0.001, let intValue = Int(exactly: rounded) {
+            return String(intValue)
         }
         return String(format: "%.2f", value)
     }
