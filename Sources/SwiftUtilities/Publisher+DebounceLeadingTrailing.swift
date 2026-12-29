@@ -90,8 +90,8 @@ struct DebounceLeadingTrailingPublisher<Upstream: Publisher, S: Scheduler>: Publ
             merged: leading.merge(with: trailing),
             connectable: connectable
         )
+        subscription.attachMerged()
         subscriber.receive(subscription: subscription)
-        subscription.start()
     }
 }
 
@@ -100,11 +100,15 @@ private final class DebounceLeadingTrailingSubscription<
     Failure: Error,
     Merged: Publisher,
     Connectable: ConnectablePublisher
->: Subscription where Merged.Output == Output, Merged.Failure == Failure {
-    private var mergedCancellable: AnyCancellable?
+>: Subscription, Subscriber where Merged.Output == Output, Merged.Failure == Failure {
+    typealias Input = Output
+    let combineIdentifier = CombineIdentifier()
+
+    private var mergedSubscription: Subscription?
     private var upstreamConnection: Cancellable?
     private let lock = NSLock()
-    private var started = false
+    private var pendingDemand: Subscribers.Demand = .none
+    private var hasConnected = false
     private var cancelled = false
     private var downstream: AnySubscriber<Output, Failure>?
     private var merged: Merged?
@@ -120,84 +124,104 @@ private final class DebounceLeadingTrailingSubscription<
         self.connectable = connectable
     }
 
-    func start() {
+    func attachMerged() {
         let localMerged: Merged?
-        let localConnectable: Connectable?
-        let localDownstream: AnySubscriber<Output, Failure>?
         lock.lock()
-        guard !started, !cancelled else {
-            lock.unlock()
-            return
-        }
-        started = true
-        localMerged = merged
-        localConnectable = connectable
-        localDownstream = downstream
+        localMerged = cancelled ? nil : merged
         merged = nil
-        connectable = nil
         lock.unlock()
+        localMerged?.subscribe(self)
+    }
 
-        guard let localMerged, let localConnectable, let localDownstream else { return }
-        let cancellable = localMerged.sink(
-            receiveCompletion: { [weak self] completion in
-                self?.finish(completion)
-            },
-            receiveValue: { [weak self] value in
-                guard let self else { return }
-                let target: AnySubscriber<Output, Failure>?
-                self.lock.lock()
-                target = self.cancelled ? nil : self.downstream
-                self.lock.unlock()
-                _ = target?.receive(value)
-            }
-        )
-        let shouldConnect: Bool
+    func receive(subscription: Subscription) {
+        let demandToRequest: Subscribers.Demand
         lock.lock()
         if cancelled {
-            shouldConnect = false
-        } else {
-            mergedCancellable = cancellable
-            shouldConnect = true
-        }
-        lock.unlock()
-        guard shouldConnect else {
-            cancellable.cancel()
+            lock.unlock()
+            subscription.cancel()
             return
         }
-        let connection = localConnectable.connect()
-        lock.lock()
-        if cancelled {
-            lock.unlock()
-            connection.cancel()
-        } else {
-            upstreamConnection = connection
-            lock.unlock()
+        mergedSubscription = subscription
+        demandToRequest = pendingDemand
+        pendingDemand = .none
+        lock.unlock()
+        if demandToRequest > .none {
+            subscription.request(demandToRequest)
         }
+    }
+
+    func receive(_ input: Output) -> Subscribers.Demand {
+        let target: AnySubscriber<Output, Failure>?
+        lock.lock()
+        target = cancelled ? nil : downstream
+        lock.unlock()
+        return target?.receive(input) ?? .none
+    }
+
+    func receive(completion: Subscribers.Completion<Failure>) {
+        finish(completion)
     }
 
     private func finish(_ completion: Subscribers.Completion<Failure>) {
         let target: AnySubscriber<Output, Failure>?
         let upstream: Cancellable?
-        let mergedSub: AnyCancellable?
+        let mergedSub: Subscription?
         lock.lock()
         target = cancelled ? nil : downstream
         cancelled = true
         downstream = nil
+        merged = nil
+        connectable = nil
         upstream = upstreamConnection
         upstreamConnection = nil
-        mergedSub = mergedCancellable
-        mergedCancellable = nil
+        mergedSub = mergedSubscription
+        mergedSubscription = nil
+        pendingDemand = .none
         lock.unlock()
         upstream?.cancel()
         mergedSub?.cancel()
         target?.receive(completion: completion)
     }
 
-    func request(_ demand: Subscribers.Demand) {}
+    func request(_ demand: Subscribers.Demand) {
+        guard demand > .none else { return }
+        let localMergedSub: Subscription?
+        let localConnectable: Connectable?
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            return
+        }
+        localMergedSub = mergedSubscription
+        if localMergedSub == nil {
+            pendingDemand += demand
+        }
+        if !hasConnected {
+            hasConnected = true
+            localConnectable = connectable
+            connectable = nil
+        } else {
+            localConnectable = nil
+        }
+        lock.unlock()
+
+        localMergedSub?.request(demand)
+        if let localConnectable {
+            let connection = localConnectable.connect()
+            lock.lock()
+            if cancelled {
+                lock.unlock()
+                connection.cancel()
+            } else {
+                upstreamConnection = connection
+                lock.unlock()
+            }
+        }
+    }
 
     func cancel() {
         let upstream: Cancellable?
-        let mergedSub: AnyCancellable?
+        let mergedSub: Subscription?
         lock.lock()
         cancelled = true
         downstream = nil
@@ -205,8 +229,9 @@ private final class DebounceLeadingTrailingSubscription<
         connectable = nil
         upstream = upstreamConnection
         upstreamConnection = nil
-        mergedSub = mergedCancellable
-        mergedCancellable = nil
+        mergedSub = mergedSubscription
+        mergedSubscription = nil
+        pendingDemand = .none
         lock.unlock()
         upstream?.cancel()
         mergedSub?.cancel()

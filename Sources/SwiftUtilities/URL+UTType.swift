@@ -8,6 +8,6 @@ public extension URL {
     }
     
     func contains(_ uttype: UTType) -> Bool {
-        return UTType(mimeType: self.mimeType)?.conforms(to: uttype) ?? false
+        return UTType(filenameExtension: self.pathExtension)?.conforms(to: uttype) ?? false
     }
 }

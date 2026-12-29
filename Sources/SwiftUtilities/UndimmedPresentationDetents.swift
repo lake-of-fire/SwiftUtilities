@@ -24,21 +24,23 @@ enum UndimmedSheetPresentation {
 
         func updateUIViewController(_ controller: Controller, context: Context) {
             controller.update(largestUndimmedDetent: largestUndimmedDetent)
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: UInt64(round(0.02 * 1_000_000_000)))
-                controller.update(largestUndimmedDetent: largestUndimmedDetent)
-            }
+            controller.scheduleDelayedUpdate()
         }
     }
 
     final class Controller: UIViewController {
         private var observation: NSKeyValueObservation?
+        private var delayedUpdateTask: Task<Void, Never>?
 
         private var largestUndimmedDetent: UISheetPresentationController.Detent.Identifier
 
         init(largestUndimmedDetent: UISheetPresentationController.Detent.Identifier) {
             self.largestUndimmedDetent = largestUndimmedDetent
             super.init(nibName: nil, bundle: nil)
+        }
+
+        deinit {
+            delayedUpdateTask?.cancel()
         }
 
         @available(*, unavailable)
@@ -54,8 +56,21 @@ enum UndimmedSheetPresentation {
         
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
-            guard parent != nil else { return }
+            guard parent != nil else {
+                delayedUpdateTask?.cancel()
+                delayedUpdateTask = nil
+                return
+            }
             update(largestUndimmedDetent: largestUndimmedDetent)
+        }
+
+        func scheduleDelayedUpdate() {
+            delayedUpdateTask?.cancel()
+            delayedUpdateTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 20_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.update(largestUndimmedDetent: self.largestUndimmedDetent)
+            }
         }
         
         override func viewWillAppear(_ animated: Bool) {
